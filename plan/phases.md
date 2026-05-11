@@ -1,100 +1,122 @@
-# MVP Implementation Plan
+# MVP Phase Status
 
-## Phase 1: Expo App Setup
+This file tracks the implemented state of the MVP phases from `docs/PRODUCT_SPEC.md`.
 
-- Initialize Expo React Native app with Expo Router under `app/`.
-- Add TypeScript, Expo web support, lint/test tooling, Supabase client, local profile storage, and env handling.
-- Create base routes: profile select, home, add chore, votes, leaderboards, stats, scheduled duty, pokes, monthly winners.
-- Establish light, playful design system: colors, typography, cards, badges, spacing, shared UI components.
-- Likely files: `app/`, `package.json`, `app.json`, `tsconfig.json`, `.env.example`, `README.md`.
+## Phase 1: Expo App Setup - Complete
 
-## Phase 2: Supabase Schema And Seed Data
+- Expo Router app shell is in place under `app/`.
+- TypeScript, Expo web, linting, Jest, Supabase client, environment handling, and profile storage are configured.
+- Base routes exist for profile selection, home, add chore, votes, leaderboards, stats, scheduled duty, and monthly winners.
+- The standalone `pokes` page was intentionally removed because nudges live inside the dashboard flow.
+- Web blank-screen issues were fixed by using `Slot`, dynamic/native-only notification loading, and dependency pinning.
+- Main files: `app/_layout.tsx`, `app/profile-select.tsx`, `src/lib/supabase.ts`, `src/lib/profileStorage.ts`, `package.json`, `app.json`.
 
-- Add SQL migrations for all core tables: users, chores, chore logs, participants, votes, point transactions, scheduled duties, rotation state, waivers, pokes, reminders, monthly scores, winners, notifications, audit logs.
-- Enforce `point_category in ('pet', 'house')` everywhere points are written.
-- Seed 5 users, membership flags, admin user, all pet/house chores, and initial litter rotation state.
-- Add basic RLS policies with frontend-safe reads/writes and protected scoring tables.
-- Likely files: `supabase/migrations/*.sql`, `supabase/seed.sql`.
+## Phase 2: Supabase Schema And Seed Data - Complete
 
-## Phase 3: Chore Submission Flow
+- Core schema migration creates users, chores, chore logs, participants, votes, point transactions, scheduled duties, rotation state, waivers, pokes, monthly scores/winners, notification tokens/events, and RLS policies.
+- `point_transactions.point_category` is required and constrained to `pet` or `house`.
+- Pet waiver deductions are constrained to Pet Duty only.
+- Seed data creates the 5 household users, all Pet/House chores, ad-hoc chores, and the initial Litter Clean rotation state.
+- Later migration added `vote_reminders`, which was present in the spec but not in the initial table request.
+- Main files: `supabase/migrations/20260510170000_create_core_database_layer.sql`, `supabase/seed.sql`, `supabase/migrations/20260510190000_vote_reminders_rpc.sql`.
 
-- Build profile selection and persist selected user locally.
-- Build normal chore submission for pet/house chores.
-- Enforce participant rules in UI and backend: current user selected by default, cannot remove self, category membership validation.
-- Implement backend RPC/Edge Function for normal chore submission that creates `chore_logs`, `chore_log_participants`, and categorized `point_transactions`.
-- Split points precisely using numeric decimals.
-- Keep frontend previews non-authoritative.
+## Phase 3: Chore Submission Flow - Complete
 
-## Phase 4: Separate Pet/House Point Ledger
+- Profile selection persists the selected household user locally.
+- Add Chore screen loads active users/chores from Supabase.
+- Current user is selected by default and cannot be removed from participants.
+- UI filters participants by Pet Duty or House Duty membership.
+- Normal chore submission uses backend RPC `submit_normal_chore`.
+- Backend creates `chore_logs`, `chore_log_participants`, and category-specific `point_transactions`.
+- Add Chore also supports ad-hoc submissions, but voting/finalization belongs to Phase 5.
+- Main files: `app/add-chore.tsx`, `supabase/migrations/20260510173000_submit_normal_chore_rpc.sql`.
 
-- Make `point_transactions` the scoring source of truth.
-- Add reusable backend helpers/views/RPCs for monthly balances, all-time balances, category leaderboards, and per-user stats.
-- Ensure every query filters by `point_category`.
-- Do not create combined scoring logic.
-- Add visible UI separation between Pet Duty and House Duty scores.
+## Phase 4: Separate Pet/House Point Ledger - Complete
 
-## Phase 5: Ad-Hoc Voting
+- `point_transactions` is the source of truth for scoring.
+- Category leaderboard and stats RPCs filter by `point_category`.
+- Home dashboard, leaderboards, and stats display Pet Duty and House Duty separately.
+- No combined score is used for rankings, winners, waivers, penalties, or stats.
+- Dashboard gracefully warns if ledger RPC migration is missing instead of hanging.
+- Main files: `src/lib/categoryLedger.ts`, `app/home.tsx`, `app/leaderboards.tsx`, `app/stats.tsx`, `supabase/migrations/20260510174500_category_ledger_views.sql`.
 
-- Add ad-hoc submission mode with description and requested integer points `0..5`.
-- Create pending vote logs without awarding points.
-- Determine eligible voters by duty category, excluding submitter and all participants.
-- Build pending votes screen with vote submission.
-- Backend finalizes only when all eligible voters vote for MVP.
-- Final award = `floor(average votes)`, split across participants, written to `point_transactions` with matching category.
-- Prevent duplicate/self/participant votes at DB and backend levels.
+## Phase 5: Ad-Hoc Voting - Complete
 
-## Phase 6: Scheduled Pet Duty Waiver Logic
+- Add Chore supports ad-hoc Pet and House submissions with description and requested integer points `0..5`.
+- Backend RPC `submit_ad_hoc_chore` creates pending chore logs without awarding points.
+- Eligible voters are category members excluding submitter and all participants.
+- Pending Votes screen shows votable and non-votable pending submissions.
+- Backend RPC `vote_on_ad_hoc_chore` records votes and finalizes when all eligible voters have voted.
+- Final award is `floor(average votes)`, split across participants, and written to category-specific `point_transactions`.
+- Database triggers prevent duplicate, self, participant, and wrong-category votes.
+- Main files: `app/votes.tsx`, `app/add-chore.tsx`, `supabase/migrations/20260510180000_ad_hoc_voting_rpcs.sql`.
 
-- Implement daily Litter Clean assignment as backend-only logic.
-- Store one scheduled duty per chore/date with idempotency.
-- Rotate through Pet Duty members using `duty_rotation_state`.
-- Check only Pet Duty balance for waiver threshold.
-- If user has at least 10 Pet Duty points, deduct 4 Pet Duty points using `waiver_deduction`, log `duty_waivers`, then check next person.
-- Track checked users to prevent infinite loops.
-- If all users qualify for waiver, apply safe deductions and assign lowest current Pet Duty balance after deductions.
-- Notify final assignee.
+## Phase 6: Scheduled Pet Duty Waiver Logic - Complete
 
-## Phase 7: Leaderboards And Stats
+- Backend RPC `assign_litter_clean_duty` idempotently creates one Litter Clean duty per date.
+- Logic uses Pet Duty points only and does not read House Duty points for waiver checks.
+- Rotation uses `duty_rotation_state` and active Pet Duty members.
+- Waiver threshold is 10 monthly Pet Duty points.
+- Waiver deduction is 4 Pet Duty points, stored as a negative `waiver_deduction`.
+- Waiver events are logged in `duty_waivers`.
+- If all users qualify for waiver, the assignee is the lowest current Pet balance after deductions.
+- Scheduled Duty screen can assign/refresh today, show assignee, original queue pick, queue pointer, waivers, and recent duties.
+- Unit tests cover the mock assignment and all-waived edge case.
+- Main files: `app/scheduled-duty.tsx`, `src/lib/scheduledDuty.ts`, `src/lib/scheduledDuty.test.ts`, `supabase/migrations/20260510181500_scheduled_litter_duty_rpc.sql`.
 
-- Build separate Pet Duty and House Duty leaderboards.
-- Sort Pet only by pet transactions; sort House only by house transactions.
-- Add user stats page with separate monthly/all-time stats, chores completed, ad-hoc points, waivers, penalties, and winner history.
-- Add monthly winner logic with separate category records.
-- Implement tie-breakers:
-  - Pet: points, pet chore count, Litter Clean count, shared win.
-  - House: points, house chore count, Kitchen Clean-up count, shared win.
+## Phase 7: Leaderboards And Stats - Complete
 
-## Phase 8: Notifications
+- Separate Pet and House leaderboard screen is implemented.
+- Separate user stats screen is implemented.
+- Monthly closeout RPC `close_monthly_category` snapshots monthly scores and declares winners by category.
+- Poop Master uses Pet Duty points only.
+- House Champion uses House Duty points only.
+- Tie-breakers are implemented:
+  - Pet: points, Pet chore count, Litter Clean count, shared win if still tied.
+  - House: points, House chore count, Kitchen Clean-up count, shared win if still tied.
+- Monthly Winners screen can declare/redeclare monthly winners and show saved category winners.
+- Unit tests cover tie-breakers and category-separated monthly closeout mock runs.
+- Main files: `app/monthly-winners.tsx`, `src/lib/monthlyWinners.ts`, `src/lib/monthlyWinnerRules.ts`, `src/lib/monthlyWinnerRules.test.ts`, `supabase/migrations/20260510183000_monthly_winners_rpc.sql`.
 
-- Register Expo push tokens per selected user/device.
-- Add notification event creation and send Edge Function.
-- Send notifications for scheduled duty, reassignment, ad-hoc vote request, vote reminders, vote penalty, vote completion, pokes, and monthly winners.
-- Notification failures should update `notification_events` but never rollback chore/scoring logic.
-- Implement poke feature and 30-minute anti-spam rule.
-- Reuse poke/reminder infrastructure for overdue voting.
+## Phase 8: Notifications - Mostly Complete
 
-## Phase 9: Tests
+- `notification_events` and `notification_tokens` tables exist.
+- Backend logic now creates notification events for ad-hoc vote requests, vote completion, vote reminders, vote penalties, pokes, scheduled duty assignment/waivers, and monthly winners.
+- Expo push token registration was added for native iOS/Android.
+- Web intentionally skips push token registration for MVP.
+- Supabase Edge Function `send-notifications` sends pending events through Expo Push and marks events `sent` or `failed`.
+- `send_poke` RPC enforces the 30-minute anti-spam rule and creates poke notification events.
+- `process_ad_hoc_vote_reminders` sends up to two reminder events, applies a 1-point category-specific penalty after ignored reminders, and finalizes from received votes.
+- Current limitation: native push token registration still needs real-device verification through Expo Go/dev build. Web cannot populate `notification_tokens`.
+- Current limitation: function invocation uses HTTP/PowerShell because local Supabase CLI version does not expose `functions invoke`.
+- Main files: `src/lib/notifications.ts`, `supabase/functions/send-notifications/index.ts`, `supabase/migrations/20260510184500_notifications_and_poke_rpc.sql`, `supabase/migrations/20260510190000_vote_reminders_rpc.sql`.
 
-- Add unit tests for pure business logic: point split, vote finalization, category filtering, waiver recursion, winner tie-breakers.
-- Add database/RPC tests where feasible for duplicate votes, self-vote prevention, participant vote prevention, point transaction category enforcement, scheduled duty idempotency.
-- Add UI smoke tests for profile select, chore submit, pending votes, and leaderboards if tooling supports it.
-- Required high-priority tests: Pet/House separation, Pet waiver uses only Pet points, House points cannot waive Litter Clean, category-specific penalties, monthly winners by category.
+## Phase 9: Tests - In Progress
 
-## Key Files Expected To Change Later
+- Jest is configured and running.
+- Current tests cover:
+  - Scheduled Litter Clean waiver assignment mock run.
+  - All-users-waived scheduled duty edge case.
+  - Monthly winner tie-breakers.
+  - Category-separated monthly closeout mock run.
+- Validation commands have passed repeatedly:
+  - `npm run typecheck`
+  - `npm run lint`
+  - `npm test -- --runInBand`
+  - `npx expo export --platform web --clear`
+- Remaining test gaps:
+  - Database/RPC integration tests.
+  - Normal chore point split tests.
+  - Ad-hoc vote finalization tests.
+  - Duplicate vote/self-vote/participant-vote tests against the database.
+  - Notification Edge Function tests.
+  - UI smoke tests.
 
-- `app/` for Expo routes, screens, components, hooks, and Supabase client code.
-- `supabase/migrations/` for schema, constraints, RLS, functions, and triggers.
-- `supabase/functions/` for notifications, scheduled duty assignment, voting finalization, monthly closeout if implemented as Edge Functions.
-- `supabase/seed.sql` for users, chores, and rotation seed data.
-- `README.md` for setup, Supabase env vars, local run steps, and test commands.
+## Known Product Risks And Decisions
 
-## Unclear Requirements And Risks
-
-- Product spec has a conflict on ignored vote penalty: main rules say 1-point penalty; open questions mention 2-point penalty. Implement 1 point unless corrected.
-- Monthly reset conflicts slightly with immutable `point_transactions` as source of truth. Best approach: do not zero historical rows; calculate by month/year and store monthly snapshots/winners.
-- MVP profile selection plus RLS is tricky because there is no real authenticated user. Use relaxed MVP policies, anonymous auth, or an Edge Function/RPC boundary.
-- Scheduled 10 PM behavior depends on Supabase cron availability and timezone choice. Define whether 10 PM means America/Chicago.
-- All-eligible-voters-required voting can deadlock without reminder timeout rules. The timeout duration is not specified.
-- Group ad-hoc point splitting after `floor(average)` may create fractional awards; display and tie-breaker handling should be explicit.
-- Notification support differs across native and web; Expo web push may need separate handling or be deferred.
-- Admin corrections are specified but probably should be a later MVP-adjacent feature unless required for first release.
+- Ignored vote penalty conflict: spec has both 1-point and 2-point language. The implementation uses 1 point.
+- Monthly reset: implemented as monthly snapshots/winner records without deleting or zeroing historical `point_transactions`.
+- MVP profile selection has relaxed RLS because there is no real authenticated household user yet.
+- Scheduled duty timezone defaults to `America/Chicago` in the RPC.
+- Notification tokens are native-only for MVP; web push is deferred.
+- Monthly winner closeout deletes/replaces derived winner rows for the same category/month/year when rerun. Point transactions remain the source of truth.

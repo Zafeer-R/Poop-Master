@@ -1,8 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 const selectedUserKey = "poop-master:selected-user-id";
+
+async function getSecureStore() {
+  return import("expo-secure-store");
+}
 
 export async function saveSelectedUserId(userId: string) {
   if (Platform.OS === "web") {
@@ -10,6 +13,7 @@ export async function saveSelectedUserId(userId: string) {
     return;
   }
 
+  const SecureStore = await getSecureStore();
   await SecureStore.setItemAsync(selectedUserKey, userId);
 }
 
@@ -18,6 +22,7 @@ export async function getSelectedUserId() {
     return AsyncStorage.getItem(selectedUserKey);
   }
 
+  const SecureStore = await getSecureStore();
   return SecureStore.getItemAsync(selectedUserKey);
 }
 
@@ -27,5 +32,6 @@ export async function clearSelectedUserId() {
     return;
   }
 
+  const SecureStore = await getSecureStore();
   await SecureStore.deleteItemAsync(selectedUserKey);
 }

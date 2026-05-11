@@ -3,7 +3,6 @@ export const appRoutes = {
   home: "/home",
   leaderboards: "/leaderboards",
   monthlyWinners: "/monthly-winners",
-  pokes: "/pokes",
   profileSelect: "/profile-select",
   scheduledDuty: "/scheduled-duty",
   stats: "/stats",
